@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { authErrorMessage } from "./errors";
 import { authClient } from "@/lib/auth/client";
 import { Field, FormError } from "./field";
 
@@ -17,14 +18,22 @@ export function ForgotPasswordForm() {
     const email = String(new FormData(e.currentTarget).get("email") ?? "").trim();
     setError(null);
     setLoading(true);
-    const { error: err } = await authClient.requestPasswordReset({
-      email,
-      redirectTo: `${window.location.origin}/auth/reset-password`,
-    });
+    let err: { status?: number; code?: string; message?: string } | null = null;
+    try {
+      ({ error: err } = await authClient.requestPasswordReset({
+        email,
+        redirectTo: `${window.location.origin}/auth/reset-password`,
+      }));
+    } catch (thrown) {
+      setLoading(false);
+      setError(authErrorMessage(thrown, "Something went wrong. Please try again."));
+      return;
+    }
     setLoading(false);
-    // Neutral outcome: never reveal whether the account exists.
-    if (err && (err.status ?? 500) >= 500) {
-      setError("Something went wrong. Please try again.");
+    // Neutral outcome: never reveal whether the account exists. Config errors
+    // (untrusted domain) and server errors are still shown.
+    if (err && (err.code === "INVALID_ORIGIN" || (err.status ?? 500) >= 500)) {
+      setError(authErrorMessage(err, "Something went wrong. Please try again."));
       return;
     }
     setSent(true);

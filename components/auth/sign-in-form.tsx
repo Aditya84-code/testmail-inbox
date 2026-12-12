@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { authClient } from "@/lib/auth/client";
+import { authErrorMessage } from "./errors";
 import { Field, FormError } from "./field";
 
 function safeRedirect(raw: string | null): string {
@@ -37,12 +38,18 @@ export function SignInForm() {
     const form = new FormData(e.currentTarget);
     setError(null);
     setLoading(true);
-    const { error: err } = await authClient.signIn.email({
-      email: String(form.get("email") ?? "").trim(),
-      password: String(form.get("password") ?? ""),
-    });
-    if (err) {
-      setError(err.message || "Invalid email or password.");
+    try {
+      const { error: err } = await authClient.signIn.email({
+        email: String(form.get("email") ?? "").trim(),
+        password: String(form.get("password") ?? ""),
+      });
+      if (err) {
+        setError(authErrorMessage(err, "Invalid email or password."));
+        setLoading(false);
+        return;
+      }
+    } catch (thrown) {
+      setError(authErrorMessage(thrown, "Sign-in failed. Please try again."));
       setLoading(false);
       return;
     }

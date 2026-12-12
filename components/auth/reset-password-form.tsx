@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { authErrorMessage } from "./errors";
 import { authClient } from "@/lib/auth/client";
 import { Field, FormError } from "./field";
 
@@ -30,11 +31,17 @@ export function ResetPasswordForm() {
     }
     setConfirmError(undefined);
     setLoading(true);
-    const { error: err } = await authClient.resetPassword({ newPassword: password, token });
-    setLoading(false);
-    if (err) {
-      setError(err.message || "This reset link is invalid or has expired.");
+    try {
+      const { error: err } = await authClient.resetPassword({ newPassword: password, token });
+      if (err) {
+        setError(authErrorMessage(err, "This reset link is invalid or has expired."));
+        return;
+      }
+    } catch (thrown) {
+      setError(authErrorMessage(thrown, "Couldn't reset the password. Please try again."));
       return;
+    } finally {
+      setLoading(false);
     }
     setDone(true);
   }
