@@ -8,7 +8,7 @@ A fast, dark, keyboard-first web mailbox (design: **Midnight Console**, see [DES
 |---|---|
 | Hosting | Deployed on Vercel |
 | Stack | Next.js (App Router) + TypeScript + Tailwind CSS |
-| Database | **Neon Postgres** (serverless) with Drizzle ORM |
+| Database | **Neon Postgres** with Drizzle ORM (`pg` driver) |
 | Neon is used for | 1) a synced copy of all emails, 2) read/unread/starred state, 3) authentication (Neon Auth) |
 | Auth | **Neon Auth**, email + password, **one user only** (sign-up turned off, plus an allowlist check in the app) |
 | Namespaces | One (set by env variable) |
@@ -81,7 +81,7 @@ A fast, dark, keyboard-first web mailbox (design: **Midnight Console**, see [DES
 | Fonts | **Inter** + **JetBrains Mono** via `next/font` | UI text, plus mono for addresses, tags, and times |
 | Command bar | **cmdk** (shadcn `Command`) | ⌘K search, filters, and actions |
 | Icons | **lucide-react** | |
-| Database | **Neon Postgres** via **`@neondatabase/serverless`** | Serverless Postgres that suits Vercel functions, with a free tier |
+| Database | **Neon Postgres** via **`pg`** (node-postgres) + `attachDatabasePool` from `@vercel/functions` | Neon's recommended driver on Vercel Fluid compute; pooled `DATABASE_URL` for the app, `DATABASE_URL_UNPOOLED` for migrations |
 | ORM / migrations | **Drizzle ORM** + **drizzle-kit** | Type-safe SQL and plain migrations, with good Neon support |
 | Search | Postgres **full-text search** (`tsvector` + GIN) and **`pg_trgm`** | Fast body search, no separate search service |
 | Data fetching | **TanStack Query** | Caching, pagination, polling (`refetchInterval`), and instant UI updates for read/star |
