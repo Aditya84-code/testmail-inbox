@@ -1,9 +1,10 @@
 "use client";
 
-import { AlertTriangle, ArrowLeft, Mail, MailOpen, Paperclip, Star } from "lucide-react";
+import { AlertTriangle, ArchiveRestore, ArrowLeft, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
+import { StarIcon } from "@/components/ui/star-icon";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { TagChip } from "@/components/ui/tag-chip";
@@ -34,22 +35,56 @@ export function ReadingPaneEmpty() {
 
 type Mode = "html" | "text";
 
+const MODE_KEY = "bodyMode";
+
+/** Saved body format. Client-only; falls back to "text" when unset or storage is blocked. */
+function readSavedMode(): Mode {
+  try {
+    return window.localStorage.getItem(MODE_KEY) === "html" ? "html" : "text";
+  } catch {
+    return "text";
+  }
+}
+
+function saveMode(mode: Mode) {
+  try {
+    window.localStorage.setItem(MODE_KEY, mode);
+  } catch {
+    // Storage unavailable: the choice just lasts for this session.
+  }
+}
+
 export function ReadingPane({
   id,
   summary,
   onClose,
   onPatch,
+  onDelete,
+  onRestore,
+  onDeleteForever,
 }: {
   id: string;
   summary: EmailSummary | undefined;
   onClose: () => void;
   onPatch: (id: string, patch: EmailPatch) => void;
+  /** Move to trash. */
+  onDelete: (email: EmailSummary) => void;
+  /** For a trashed email: restore it, or delete it forever (asks first). */
+  onRestore: (email: EmailSummary) => void;
+  onDeleteForever: (email: EmailSummary) => void;
 }) {
   const detailQ = useEmailDetail(id);
   const detail = detailQ.data;
   const email = detail ?? summary;
-  const [mode, setMode] = useState<Mode | null>(null);
-  const activeMode: Mode = mode ?? (detail?.htmlBody ? "html" : "text");
+  const [mode, setModeState] = useState<Mode>(readSavedMode);
+  const setMode = (m: Mode) => {
+    setModeState(m);
+    saveMode(m);
+  };
+  const hasHtml = !!detail?.htmlBody?.trim();
+  const hasText = !!detail?.textBody?.trim();
+  // An email with only HTML shows it without touching the saved choice.
+  const activeMode: Mode = mode === "text" && !hasText && hasHtml ? "html" : mode;
 
   const notFound = detailQ.error instanceof ApiRequestError && detailQ.error.status === 404;
   const subject = email?.subject?.trim() || "(no subject)";
@@ -57,7 +92,7 @@ export function ReadingPane({
   return (
     <article aria-label={email ? subject : "Email"} className="flex h-full min-h-0 flex-col overflow-y-auto">
       <header className="border-hairline shrink-0 border-b px-6 pt-4 pb-4 max-md:px-4">
-        <div className="mx-auto flex max-w-(--reading-max-width) flex-col gap-2">
+        <div className="animate-pop-in mx-auto flex max-w-(--reading-max-width) flex-col gap-2">
           <div className="flex items-start gap-2">
             <Tooltip label="Back to list" shortcut="u">
               <Button
@@ -97,13 +132,35 @@ export function ReadingPane({
                     onClick={() => onPatch(email.id, { isStarred: !email.isStarred })}
                     className="pointer-coarse:size-10"
                   >
-                    <Star
-                      strokeWidth={1.5}
-                      fill={email.isStarred ? "currentColor" : "none"}
-                      className={email.isStarred ? "text-star" : undefined}
-                    />
+                    <StarIcon on={email.isStarred} strokeWidth={1.5} className={email.isStarred ? "text-star" : undefined} />
                   </Button>
                 </Tooltip>
+                {email.deletedAt ? (
+                  <>
+                    <Button variant="secondary" size="compact" onClick={() => onRestore(email)} className="ml-1 pointer-coarse:h-10">
+                      <ArchiveRestore strokeWidth={1.5} />
+                      Restore
+                    </Button>
+                    <Tooltip label="Delete forever" shortcut="#">
+                      <Button variant="danger" size="compact" onClick={() => onDeleteForever(email)} className="ml-1 pointer-coarse:h-10">
+                        <Trash2 strokeWidth={1.5} />
+                        <span className="max-sm:sr-only">Delete forever</span>
+                      </Button>
+                    </Tooltip>
+                  </>
+                ) : (
+                  <Tooltip label="Delete" shortcut="#">
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      aria-label="Delete"
+                      onClick={() => onDelete(email)}
+                      className="pointer-coarse:size-10"
+                    >
+                      <Trash2 strokeWidth={1.5} />
+                    </Button>
+                  </Tooltip>
+                )}
               </div>
             ) : null}
           </div>
@@ -151,7 +208,7 @@ export function ReadingPane({
                   value={activeMode}
                   onChange={setMode}
                   options={
-                    detail.htmlBody
+                    hasHtml
                       ? [
                           { value: "html", label: "html" },
                           { value: "text", label: "text" },
@@ -174,9 +231,9 @@ export function ReadingPane({
       </header>
 
       <div className="flex min-h-[400px] flex-1 flex-col px-6 py-4 max-md:px-4">
-        <div className="mx-auto flex w-full max-w-(--reading-max-width) flex-1 flex-col">
+        <div className="animate-pop-in mx-auto flex w-full max-w-(--reading-max-width) flex-1 flex-col">
           {detail ? (
-            activeMode === "html" && detail.htmlBody ? (
+            activeMode === "html" && hasHtml && detail.htmlBody ? (
               <EmailFrame html={detail.htmlBody} title={subject} />
             ) : (
               <pre className="text-mono text-ink bg-surface-2 border-hairline rounded-md border p-6 break-words whitespace-pre-wrap max-md:p-4">

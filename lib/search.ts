@@ -1,4 +1,4 @@
-import { and, eq, inArray, not, notInArray, or, sql, type SQL } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, not, notInArray, or, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { emails } from "@/db/schema";
 import { isFilterToken, tokenize } from "@/lib/mail-filters";
@@ -19,6 +19,7 @@ export type InlineFilters = {
   excludeTags: string[]; // -tag:x
   after?: string; // YYYY-MM-DD, inclusive (received on or after that day)
   before?: string; // YYYY-MM-DD, exclusive (received before that day)
+  trash?: true; // in:trash: search the trash instead of live mail
 };
 
 export type ParsedQuery = { text: string; filters: InlineFilters };
@@ -67,6 +68,10 @@ function applyFilter(f: InlineFilters, token: string): boolean {
     case "before":
       if (negated || !isIsoDate(value)) return false;
       f[key] = value;
+      return true;
+    case "in":
+      if (negated || lower !== "trash") return false;
+      f.trash = true;
       return true;
     default:
       return false;
@@ -124,7 +129,7 @@ const isoDate = z.string().trim().refine(isIsoDate, "expected YYYY-MM-DD");
 
 export const listParamsSchema = z
   .object({
-    view: z.preprocess(emptyToUndefined, z.enum(["all", "unread", "starred"]).default("all")),
+    view: z.preprocess(emptyToUndefined, z.enum(["all", "unread", "starred", "trash"]).default("all")),
     tag: z.preprocess(emptyToUndefined, z.string().trim().max(200).optional()),
     q: z.preprocess(emptyToUndefined, z.string().max(1000).optional()),
     range: z.preprocess(emptyToUndefined, z.enum(["today", "7d", "30d"]).optional()),
@@ -188,7 +193,15 @@ export function textCondition(text: string): SQL | undefined {
   return or(fts, partial)!;
 }
 
-/** Everything that narrows the list: view, tag, q (text + inline filters), dates, attachments. */
+/** True when the list shows the trash: view=trash, or in:trash in q. */
+export function isTrashScope(params: Pick<ListParams, "view" | "q">): boolean {
+  return params.view === "trash" || parseSearchQuery(params.q).filters.trash === true;
+}
+
+/**
+ * Everything that narrows the list: view, tag, q (text + inline filters), dates, attachments.
+ * Trashed emails are left out unless the scope is the trash, which shows only them.
+ */
 export function buildEmailWhere(
   params: Pick<ListParams, "view" | "tag" | "q" | "range" | "from" | "to" | "attachments">,
   opts: WhereOptions = {},
@@ -197,6 +210,7 @@ export function buildEmailWhere(
   const conds: (SQL | undefined)[] = [];
 
   if (opts.namespace) conds.push(eq(emails.namespace, opts.namespace));
+  conds.push(isTrashScope(params) ? isNotNull(emails.deletedAt) : isNull(emails.deletedAt));
 
   if (params.view === "unread") conds.push(eq(emails.isRead, false));
   else if (params.view === "starred") conds.push(eq(emails.isStarred, true));

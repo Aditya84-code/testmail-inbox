@@ -3,8 +3,10 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { Command } from "cmdk";
 import { format, subDays } from "date-fns";
-import { Copy, Filter, Hash, Keyboard, LogOut, Mail, RotateCw, Search, type LucideIcon } from "lucide-react";
+import { Copy, Filter, Hash, Keyboard, LogOut, Mail, RotateCw, Search, SunMoon, Trash2, type LucideIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
+import { nextPreference, useTheme } from "@/components/theme/theme-provider";
+import { themeLabel } from "@/components/theme/theme-toggle";
 import { Kbd } from "@/components/ui/kbd";
 import { useEmailSearch } from "@/lib/api-client";
 import { cn } from "@/lib/cn";
@@ -20,6 +22,8 @@ export type CommandActions = {
   openTag: (tag: string) => void;
   openEmail: (id: string) => void;
   copyAddress: () => void;
+  /** Move the open (or cursor) email to trash; in trash, delete it forever. */
+  deleteEmail: () => void;
   refresh: () => void;
   signOut: () => void;
   showShortcuts: () => void;
@@ -86,6 +90,7 @@ function CommandBody({
   const search = useEmailSearch(debounced);
   const lower = term.toLowerCase();
   const terms = highlightTerms(debounced);
+  const theme = useTheme();
 
   const run = (fn: () => void) => () => {
     close();
@@ -95,17 +100,26 @@ function CommandBody({
   const tagNeedle = lower.replace(/^(#|tag:)/, "");
   const matchedTags = tags.filter((t) => !tagNeedle || t.tag.toLowerCase().includes(tagNeedle)).slice(0, 8);
 
-  const filters = ["is:unread", "is:starred", "has:attachment", `after:${afterDate}`];
+  const filters = ["is:unread", "is:starred", "has:attachment", "in:trash", `after:${afterDate}`];
   if (isFilterToken(term) && !filters.includes(lower) && !term.includes(" ")) filters.unshift(term);
   const matchedFilters = filters.filter((f) => !lower || f.includes(lower) || lower.startsWith(f.split(":")[0] + ":"));
 
-  const actionItems: { value: string; label: string; icon: LucideIcon; hint?: string; fn: () => void }[] = [
+  const actionItems: { value: string; label: string; detail?: string; icon: LucideIcon; hint?: string; fn: () => void }[] = [
     { value: "action:copy", label: "Copy address", icon: Copy, hint: "c", fn: actions.copyAddress },
+    { value: "action:delete", label: "Delete email", icon: Trash2, hint: "#", fn: actions.deleteEmail },
     { value: "action:refresh", label: "Refresh", icon: RotateCw, hint: "r", fn: actions.refresh },
+    {
+      value: "action:theme",
+      label: "Toggle theme",
+      detail: `${themeLabel(theme.preference)} → ${themeLabel(nextPreference(theme.preference))}`,
+      icon: SunMoon,
+      hint: "t",
+      fn: () => theme.setPreference(nextPreference(theme.preference)),
+    },
     { value: "action:shortcuts", label: "Keyboard shortcuts", icon: Keyboard, hint: "?", fn: actions.showShortcuts },
     { value: "action:signout", label: "Sign out", icon: LogOut, fn: actions.signOut },
   ];
-  const matchedActions = actionItems.filter((a) => !lower || a.label.toLowerCase().includes(lower));
+  const matchedActions = actionItems.filter((a) => !lower || `${a.label} ${a.detail ?? ""}`.toLowerCase().includes(lower));
 
   const results = term.length >= 2 ? (search.data?.emails ?? []).slice(0, 8) : [];
   const groupClass =
@@ -198,6 +212,7 @@ function CommandBody({
             {matchedActions.map((a) => (
               <Item key={a.value} value={a.value} icon={a.icon} hint={a.hint} onSelect={run(a.fn)}>
                 {a.label}
+                {a.detail ? <span className="text-mono-sm text-ink-muted ml-auto">{a.detail}</span> : null}
               </Item>
             ))}
           </Command.Group>
@@ -222,11 +237,11 @@ export function CommandBar({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="bg-scrim animate-fade-in fixed inset-0 z-50" />
+        <DialogPrimitive.Overlay className="bg-scrim animate-overlay fixed inset-0 z-50" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={cn(
-            "bg-surface-3 border-hairline-strong animate-pop-in fixed top-[12vh] left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[560px] -translate-x-1/2 flex-col overflow-hidden rounded-lg border",
+            "bg-surface-3 border-hairline-strong animate-dialog fixed top-[12vh] left-1/2 z-50 flex w-[calc(100%-32px)] max-w-[560px] -translate-x-1/2 flex-col overflow-hidden rounded-lg border",
             "max-md:inset-x-0 max-md:top-0 max-md:max-h-dvh max-md:w-full max-md:max-w-none max-md:translate-x-0 max-md:rounded-none max-md:border-x-0 max-md:border-t-0",
           )}
         >

@@ -1,9 +1,9 @@
 "use client";
 
-import { Mail, MailOpen, Paperclip, Star } from "lucide-react";
+import { ArchiveRestore, Mail, MailOpen, Paperclip, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { TagChip } from "@/components/ui/tag-chip";
+import { StarIcon } from "@/components/ui/star-icon";
 import { Tooltip } from "@/components/ui/tooltip";
 import { cn } from "@/lib/cn";
 import { fullDate, relativeTime } from "@/lib/format";
@@ -17,10 +17,17 @@ export type EmailRowProps = {
   checked: boolean;
   bulkMode: boolean;
   fresh: boolean;
+  /** Restored by Undo or Restore: slides in like a new row, without the flash. */
+  arrived?: boolean;
+  /** Being deleted or restored: fades out before the list drops it. */
+  leaving?: boolean;
   namespace: string | null;
   onOpen: (id: string) => void;
   onToggleCheck: (id: string) => void;
   onPatch: (id: string, patch: { isRead?: boolean; isStarred?: boolean }) => void;
+  /** Move to trash (live views) or restore (in trash). */
+  onDelete: (email: EmailSummary) => void;
+  onRestore: (email: EmailSummary) => void;
 };
 
 export function senderName(e: Pick<EmailSummary, "fromName" | "fromAddress">): string {
@@ -34,11 +41,16 @@ export function EmailRow({
   checked,
   bulkMode,
   fresh,
+  arrived = false,
+  leaving = false,
   namespace,
   onOpen,
   onToggleCheck,
   onPatch,
+  onDelete,
+  onRestore,
 }: EmailRowProps) {
+  const inTrash = e.deletedAt !== null;
   const unread = !e.isRead;
   const sender = senderName(e);
   const subject = e.subject?.trim() || "(no subject)";
@@ -56,7 +68,7 @@ export function EmailRow({
         e.isStarred ? "text-star" : "text-ink-subtle",
       )}
     >
-      <Star size={14} strokeWidth={1.5} fill={e.isStarred ? "currentColor" : "none"} />
+      <StarIcon on={e.isStarred} size={14} strokeWidth={1.5} />
     </button>
   );
 
@@ -68,7 +80,8 @@ export function EmailRow({
         "group relative h-(--row-height) rounded-sm transition-console max-md:h-14",
         selected ? "bg-surface-3" : checked ? "bg-surface-2" : "hover:bg-surface-2",
         cursor && !selected && "outline-hairline-strong outline -outline-offset-1",
-        fresh && "animate-row-in",
+        (fresh || arrived) && !leaving && "animate-row-in",
+        leaving && "animate-row-out pointer-events-none",
       )}
     >
       {fresh ? <span aria-hidden className="animate-row-flash pointer-events-none absolute inset-0 rounded-sm" /> : null}
@@ -128,7 +141,6 @@ export function EmailRow({
             <span className={unread ? "text-row-strong text-ink" : undefined}>{subject}</span>
             {e.snippet ? <span> — {e.snippet}</span> : null}
           </span>
-          <TagChip tag={e.tag} className="max-w-[120px] shrink-0 truncate" />
           {e.hasAttachments ? (
             <Paperclip size={14} strokeWidth={1.5} className="text-ink-muted shrink-0" aria-label="Has attachments" />
           ) : null}
@@ -151,7 +163,7 @@ export function EmailRow({
               onClick={() => onPatch(e.id, { isStarred: !e.isStarred })}
               className="size-6"
             >
-              <Star strokeWidth={1.5} fill={e.isStarred ? "currentColor" : "none"} className={e.isStarred ? "text-star" : undefined} />
+              <StarIcon on={e.isStarred} strokeWidth={1.5} className={e.isStarred ? "text-star" : undefined} />
             </Button>
           </Tooltip>
           <Tooltip label={unread ? "Mark read" : "Mark unread"} shortcut={unread ? "⇧I" : "⇧U"}>
@@ -165,6 +177,19 @@ export function EmailRow({
               {unread ? <MailOpen strokeWidth={1.5} /> : <Mail strokeWidth={1.5} />}
             </Button>
           </Tooltip>
+          {inTrash ? (
+            <Tooltip label="Restore">
+              <Button variant="ghost" size="icon" aria-label="Restore" onClick={() => onRestore(e)} className="size-6">
+                <ArchiveRestore strokeWidth={1.5} />
+              </Button>
+            </Tooltip>
+          ) : (
+            <Tooltip label="Delete" shortcut="#">
+              <Button variant="ghost" size="icon" aria-label="Delete" onClick={() => onDelete(e)} className="size-6">
+                <Trash2 strokeWidth={1.5} />
+              </Button>
+            </Tooltip>
+          )}
           {namespace ? <CopyButton text={tagAddress(namespace, e.tag)} className="size-6" /> : null}
         </span>
       </div>

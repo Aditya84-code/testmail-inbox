@@ -30,7 +30,7 @@ export function Button({ variant = "secondary", size = "default", className, typ
       ref={ref}
       type={type}
       className={cn(
-        "text-row inline-flex shrink-0 items-center justify-center rounded-sm font-medium whitespace-nowrap select-none transition-console disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
+        "text-row inline-flex shrink-0 items-center justify-center rounded-sm font-medium whitespace-nowrap select-none transition-console active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
         variants[variant],
         sizes[size],
         className,

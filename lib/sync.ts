@@ -1,6 +1,7 @@
-import { eq, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db/client";
-import { emails, syncState, type NewEmailRow } from "@/db/schema";
+import { deletedEmailIds, emails, syncState, type NewEmailRow } from "@/db/schema";
+import { withoutTombstoned } from "@/lib/trash";
 import type { SyncStatus } from "@/lib/types";
 import {
   fetchEmails,
@@ -40,12 +41,24 @@ function errMsg(e: unknown) {
   return e instanceof Error ? e.message : String(e);
 }
 
-async function insertRows(tx: Tx, rows: NewEmailRow[]): Promise<number> {
+/**
+ * Insert new emails. Existing ids are left alone (ON CONFLICT DO NOTHING), so a
+ * resync never resets read, starred or trash state. Ids deleted forever
+ * (deleted_email_ids) are skipped, so they are never re-imported.
+ */
+export async function insertRows(tx: Tx, rows: NewEmailRow[]): Promise<number> {
   let n = 0;
   for (let i = 0; i < rows.length; i += 50) {
+    const batch = rows.slice(i, i + 50);
+    const tombstoned = await tx
+      .select({ id: deletedEmailIds.id })
+      .from(deletedEmailIds)
+      .where(inArray(deletedEmailIds.id, batch.map((r) => r.id)));
+    const fresh = withoutTombstoned(batch, tombstoned.map((t) => t.id));
+    if (fresh.length === 0) continue;
     const inserted = await tx
       .insert(emails)
-      .values(rows.slice(i, i + 50))
+      .values(fresh)
       .onConflictDoNothing({ target: emails.id })
       .returning({ id: emails.id });
     n += inserted.length;

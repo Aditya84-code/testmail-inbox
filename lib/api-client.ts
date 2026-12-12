@@ -1,6 +1,7 @@
 "use client";
 
 import {
+  hashKey,
   keepPreviousData,
   useMutation,
   useQuery,
@@ -9,10 +10,20 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
+import { hasTrashFilter } from "@/lib/mail-filters";
 import { listSearchParams, type ListParams } from "@/lib/mail-url";
+import {
+  addCounts,
+  applyTagDelta,
+  reinsertIntoList,
+  removeFromList,
+  trashCountDelta,
+  type RemovedEntry,
+} from "@/lib/trash";
 import type {
   BulkPatch,
   BulkPatchResponse,
+  DeleteResponse,
   EmailDetailResponse,
   EmailListResponse,
   EmailPatch,
@@ -92,6 +103,20 @@ export function patchEmail(id: string, patch: EmailPatch) {
 
 export function bulkPatchEmails(body: BulkPatch) {
   return request<BulkPatchResponse>("/api/emails/bulk", { method: "PATCH", body: JSON.stringify(body) });
+}
+
+/** Delete forever. The email must already be in trash (409 otherwise). */
+export function deleteEmailForever(id: string) {
+  return request<DeleteResponse>(`/api/emails/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
+/** Delete forever the given ids that are in trash. */
+export function bulkDeleteForever(ids: string[]) {
+  return request<DeleteResponse>("/api/emails/bulk-delete", { method: "POST", body: JSON.stringify({ ids }) });
+}
+
+export function emptyTrashRequest() {
+  return request<DeleteResponse>("/api/trash/empty", { method: "POST" });
 }
 
 export function fetchTags(signal?: AbortSignal) {
@@ -203,7 +228,7 @@ export function useTags() {
 
 type Snapshot = [QueryKey, unknown][];
 
-type Flags = { isRead: boolean; isStarred: boolean; tag: string };
+type Flags = { isRead: boolean; isStarred: boolean; tag: string; trashed: boolean };
 
 function clampAdd(n: number, d: number) {
   return Math.max(0, n + d);
@@ -234,7 +259,9 @@ export function applyLocalPatch(
     if (!data) continue;
     const list = "emails" in data ? data.emails : [data as unknown as EmailSummary];
     for (const e of list) {
-      if (idSet.has(e.id) && !prior.has(e.id)) prior.set(e.id, { isRead: e.isRead, isStarred: e.isStarred, tag: e.tag });
+      if (idSet.has(e.id) && !prior.has(e.id)) {
+        prior.set(e.id, { isRead: e.isRead, isStarred: e.isStarred, tag: e.tag, trashed: !!e.deletedAt });
+      }
     }
   }
 
@@ -242,6 +269,7 @@ export function applyLocalPatch(
   let starredDelta = 0;
   const tagUnread = new Map<string, number>();
   for (const [, f] of prior) {
+    if (f.trashed) continue; // unread/starred counts leave trashed emails out
     if (patch.isRead !== undefined && patch.isRead !== f.isRead) {
       const d = patch.isRead ? -1 : 1;
       unreadDelta += d;
@@ -267,7 +295,7 @@ export function applyLocalPatch(
         ...data,
         emails: data.emails.map(apply),
         counts: {
-          all: data.counts.all,
+          ...data.counts,
           unread: clampAdd(data.counts.unread, unreadDelta),
           starred: clampAdd(data.counts.starred, starredDelta),
         },
@@ -348,4 +376,186 @@ export function useOpenEmail() {
     applyLocalPatch(qc, [id], { isRead: true });
     if (cached) void qc.invalidateQueries({ queryKey: mailKeys.detail(id) });
   };
+}
+
+// ---------------------------------------------------------------------------
+// Trash: move, restore, delete forever, empty
+// ---------------------------------------------------------------------------
+
+/** True for a cached list (or command-bar search) that shows the trash. */
+function isTrashKey(key: QueryKey): boolean {
+  const p = key[2];
+  if (key[1] === "list" && p && typeof p === "object") {
+    const lp = p as ListParams;
+    return lp.view === "trash" || hasTrashFilter(lp.q);
+  }
+  if (key[1] === "search" && typeof p === "string") return hasTrashFilter(p);
+  return false;
+}
+
+/** What a move to trash took out of each cached list (by query hash), so Undo can put it back. */
+export type RemovedLists = Map<string, RemovedEntry[]>;
+
+/**
+ * Move `emails` to trash (deleted = true) or restore them (false) in every cache:
+ * they leave the lists on the side they move away from, counts and tag counts
+ * shift, and open details get the new deletedAt. `reinsert` (from an earlier
+ * move to trash) puts restored emails back where they were.
+ */
+export function applyLocalTrash(
+  qc: QueryClient,
+  emails: EmailSummary[],
+  deleted: boolean,
+  reinsert?: RemovedLists,
+): { snapshot: Snapshot; removed: RemovedLists } {
+  const ids = new Set(emails.map((e) => e.id));
+  const deletedAt = deleted ? new Date().toISOString() : null;
+  const delta = trashCountDelta(emails, deleted);
+  const snapshot: Snapshot = [];
+  const removed: RemovedLists = new Map();
+  const mark = (e: EmailSummary) => (ids.has(e.id) ? { ...e, deletedAt: e.deletedAt && deleted ? e.deletedAt : deletedAt } : e);
+
+  for (const [key, data] of qc.getQueriesData<EmailListResponse>({ queryKey: mailKeys.all })) {
+    if (!data) continue;
+    const kind = key[1];
+    if (kind === "detail") {
+      const d = data as unknown as EmailDetailResponse;
+      if (!ids.has(d.id)) continue;
+      snapshot.push([key, data]);
+      qc.setQueryData(key, mark(d));
+    } else if (kind === "list" || kind === "search") {
+      snapshot.push([key, data]);
+      let next: EmailListResponse = data;
+      if (isTrashKey(key) !== deleted) {
+        const r = removeFromList(data, ids);
+        next = r.data;
+        if (r.removed.length) removed.set(hashKey(key), r.removed);
+      } else {
+        const back = reinsert?.get(hashKey(key));
+        if (back) next = reinsertIntoList(next, back, { deletedAt });
+        next = { ...next, emails: next.emails.map(mark) };
+      }
+      qc.setQueryData<EmailListResponse>(key, { ...next, counts: addCounts(next.counts, delta.counts) });
+    }
+  }
+
+  const tags = qc.getQueryData<TagsResponse>(mailKeys.tags());
+  if (tags && delta.tags.size > 0) {
+    snapshot.push([mailKeys.tags(), tags]);
+    qc.setQueryData<TagsResponse>(mailKeys.tags(), { ...tags, tags: applyTagDelta(tags.tags, delta.tags) });
+  }
+  return { snapshot, removed };
+}
+
+/** Take deleted-forever emails (or the whole trash, ids = "all") out of every cache. */
+export function applyLocalPurge(qc: QueryClient, ids: string[] | "all"): Snapshot {
+  const idSet = ids === "all" ? null : new Set(ids);
+  const snapshot: Snapshot = [];
+  for (const [key, data] of qc.getQueriesData<EmailListResponse>({ queryKey: mailKeys.all })) {
+    if (!data || (key[1] !== "list" && key[1] !== "search")) continue;
+    snapshot.push([key, data]);
+    let next: EmailListResponse = data;
+    let gone = 0;
+    if (isTrashKey(key)) {
+      if (idSet) {
+        const r = removeFromList(data, idSet);
+        next = r.data;
+        gone = r.removed.length;
+      } else {
+        next = { ...data, emails: [], total: 0 };
+      }
+    }
+    const trash = idSet ? Math.max(0, (data.counts.trash ?? 0) - Math.max(gone, idSet.size)) : 0;
+    qc.setQueryData<EmailListResponse>(key, { ...next, counts: { ...next.counts, trash } });
+  }
+  return snapshot;
+}
+
+function invalidateMail(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: mailKeys.lists() });
+  void qc.invalidateQueries({ queryKey: mailKeys.searches() });
+  void qc.invalidateQueries({ queryKey: mailKeys.tags() });
+}
+
+async function cancelLists(qc: QueryClient) {
+  await Promise.all([
+    qc.cancelQueries({ queryKey: mailKeys.lists() }),
+    qc.cancelQueries({ queryKey: mailKeys.searches() }),
+  ]);
+}
+
+/**
+ * Trash actions with optimistic cache updates. Each resolves once the server
+ * has answered; on failure the caches roll back, a toast explains, and the
+ * promise resolves to null.
+ */
+export function useTrashActions() {
+  const qc = useQueryClient();
+  const toast = useToast();
+
+  /** Move to trash (deleted = true) or restore. Resolves to what left each list, for Undo. */
+  const setDeleted = async (
+    emails: EmailSummary[],
+    deleted: boolean,
+    reinsert?: RemovedLists,
+  ): Promise<RemovedLists | null> => {
+    if (emails.length === 0) return null;
+    await cancelLists(qc);
+    const local = applyLocalTrash(qc, emails, deleted, reinsert);
+    const ids = emails.map((e) => e.id);
+    try {
+      if (ids.length === 1) await patchEmail(ids[0], { deleted });
+      else await bulkPatchEmails({ ids, deleted });
+      return local.removed;
+    } catch (err) {
+      rollback(qc, local.snapshot);
+      toast(`Couldn't ${deleted ? "move to trash" : "restore"}: ${(err as Error).message}`);
+      return null;
+    } finally {
+      invalidateMail(qc);
+    }
+  };
+
+  /** Delete forever. Only emails already in trash are deleted. Resolves to how many. */
+  const deleteForever = async (ids: string[]): Promise<number | null> => {
+    if (ids.length === 0) return null;
+    await cancelLists(qc);
+    const snapshot = applyLocalPurge(qc, ids);
+    try {
+      const res = ids.length === 1 ? await deleteEmailForever(ids[0]) : await bulkDeleteForever(ids);
+      for (const id of ids) qc.removeQueries({ queryKey: mailKeys.detail(id), exact: true });
+      return res.deleted;
+    } catch (err) {
+      rollback(qc, snapshot);
+      toast(`Couldn't delete: ${(err as Error).message}`);
+      return null;
+    } finally {
+      invalidateMail(qc);
+    }
+  };
+
+  /** Delete every trashed email forever. Resolves to how many. */
+  const emptyTrash = async (): Promise<number | null> => {
+    await cancelLists(qc);
+    const snapshot = applyLocalPurge(qc, "all");
+    try {
+      return (await emptyTrashRequest()).deleted;
+    } catch (err) {
+      rollback(qc, snapshot);
+      toast(`Couldn't empty the trash: ${(err as Error).message}`);
+      return null;
+    } finally {
+      invalidateMail(qc);
+    }
+  };
+
+  /** Undo a move to trash: restore, putting the emails back where they were. */
+  const undoTrash = (emails: EmailSummary[], removed: RemovedLists) =>
+    setDeleted(
+      emails.map((e) => ({ ...e, deletedAt: e.deletedAt ?? new Date().toISOString() })),
+      false,
+      removed,
+    );
+
+  return { setDeleted, undoTrash, deleteForever, emptyTrash };
 }

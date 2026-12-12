@@ -1,5 +1,7 @@
 "use client";
 
+import { useState } from "react";
+import { cn } from "@/lib/cn";
 import { addHook, removeHook, sanitize } from "isomorphic-dompurify";
 import type { ElementHook } from "isomorphic-dompurify";
 
@@ -43,13 +45,19 @@ export function buildSrcDoc(html: string): string {
  */
 export function EmailFrame({ html, title }: { html: string; title: string }) {
   const srcDoc = buildSrcDoc(html);
+  // Fades in once the document has loaded, instead of popping in.
+  const [loaded, setLoaded] = useState(false);
   return (
     <iframe
       title={`Email: ${title}`}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
       srcDoc={srcDoc}
       referrerPolicy="no-referrer"
-      className="bg-paper border-hairline block h-full min-h-[400px] w-full rounded-md border"
+      onLoad={() => setLoaded(true)}
+      className={cn(
+        "bg-paper border-hairline block h-full min-h-[400px] w-full rounded-md border transition-opacity duration-(--motion-base) ease-(--ease)",
+        loaded ? "opacity-100" : "opacity-0",
+      )}
     />
   );
 }

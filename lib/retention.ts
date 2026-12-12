@@ -1,7 +1,18 @@
 import { and, eq, sql } from "drizzle-orm";
 import { db } from "@/db/client";
 import { emails } from "@/db/schema";
+import { purgeTrashed } from "@/lib/emails";
 import { getAppEnv } from "@/lib/env";
+
+/**
+ * Delete forever (with tombstones) emails that have been in trash longer than
+ * TRASH_RETENTION_DAYS (default 30). Runs from the cron sync. Returns how many.
+ */
+export async function purgeOldTrash(): Promise<number> {
+  const days = getAppEnv().TRASH_RETENTION_DAYS;
+  const ids = await purgeTrashed(sql`${emails.deletedAt} < now() - make_interval(days => ${days}::int)`);
+  return ids.length;
+}
 
 /**
  * Delete emails older than RETENTION_DAYS from Neon. Does nothing (returns 0) when

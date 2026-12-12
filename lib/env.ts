@@ -31,6 +31,8 @@ const appEnvSchema = z.object({
   ALLOWED_EMAIL: optionalString.transform((v) => v?.toLowerCase()),
   /** Delete emails older than this many days from Neon. Unset = keep forever. */
   RETENTION_DAYS: optionalPositiveInt,
+  /** Trashed emails are deleted forever after this many days. Default 30. */
+  TRASH_RETENTION_DAYS: optionalPositiveInt.transform((v) => v ?? 30),
   /** testmail's own retention for your plan, used to mark attachment links as expired. */
   TESTMAIL_RETENTION_DAYS: optionalPositiveInt,
   /** IANA zone for "today" and YYYY-MM-DD filters. Default UTC. */

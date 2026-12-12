@@ -1,9 +1,9 @@
-import { and, asc, desc, eq, inArray, sql, type SQL } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db/client";
-import { emails } from "@/db/schema";
+import { deletedEmailIds, emails } from "@/db/schema";
 import { getAppEnv } from "@/lib/env";
-import { buildEmailWhere, type ListParams } from "@/lib/search";
+import { buildEmailWhere, isTrashScope, type ListParams } from "@/lib/search";
 import {
   PAGE_SIZE,
   TESTMAIL_DOMAIN,
@@ -16,19 +16,24 @@ import {
 
 // Database queries behind /api/emails and /api/tags. Never selects bodies or raw for lists.
 
-export const emailPatchSchema = z
-  .object({ isRead: z.boolean().optional(), isStarred: z.boolean().optional() })
-  .strict()
-  .refine((p) => p.isRead !== undefined || p.isStarred !== undefined, "nothing to update");
+const patchFields = {
+  isRead: z.boolean().optional(),
+  isStarred: z.boolean().optional(),
+  deleted: z.boolean().optional(), // true = move to trash, false = restore
+};
+const hasUpdate = (p: { isRead?: boolean; isStarred?: boolean; deleted?: boolean }) =>
+  p.isRead !== undefined || p.isStarred !== undefined || p.deleted !== undefined;
+
+const idsSchema = z.array(z.string().min(1).max(500)).min(1).max(500);
+
+export const emailPatchSchema = z.object(patchFields).strict().refine(hasUpdate, "nothing to update");
 
 export const bulkPatchSchema = z
-  .object({
-    ids: z.array(z.string().min(1).max(500)).min(1).max(500),
-    isRead: z.boolean().optional(),
-    isStarred: z.boolean().optional(),
-  })
+  .object({ ids: idsSchema, ...patchFields })
   .strict()
-  .refine((p) => p.isRead !== undefined || p.isStarred !== undefined, "nothing to update");
+  .refine(hasUpdate, "nothing to update");
+
+export const bulkDeleteSchema = z.object({ ids: idsSchema }).strict();
 
 export type EmailPatchInput = z.infer<typeof emailPatchSchema>;
 
@@ -43,6 +48,7 @@ const summaryColumns = {
   hasAttachments: emails.hasAttachments,
   isRead: emails.isRead,
   isStarred: emails.isStarred,
+  deletedAt: emails.deletedAt,
 };
 
 type SummaryRow = {
@@ -56,10 +62,16 @@ type SummaryRow = {
   hasAttachments: boolean;
   isRead: boolean;
   isStarred: boolean;
+  deletedAt: Date | null;
 };
 
 function toSummary(r: SummaryRow): EmailSummary {
-  return { ...r, receivedAt: new Date(r.receivedAt).toISOString(), snippet: r.snippet ?? "" };
+  return {
+    ...r,
+    receivedAt: new Date(r.receivedAt).toISOString(),
+    snippet: r.snippet ?? "",
+    deletedAt: r.deletedAt ? new Date(r.deletedAt).toISOString() : null,
+  };
 }
 
 function scope(): { namespace: string; timeZone: string } {
@@ -72,16 +84,22 @@ function namespaceCond(): SQL | undefined {
   return namespace ? eq(emails.namespace, namespace) : undefined;
 }
 
-/** One page of summaries plus the total for the same filter. */
+/**
+ * One page of summaries plus the total for the same filter. Live views are
+ * ordered by tag, then newest first; the trash by deletion time, newest first.
+ */
 export async function listEmails(params: ListParams): Promise<{ emails: EmailSummary[]; total: number }> {
   const where = buildEmailWhere(params, scope());
   const offset = (params.page - 1) * PAGE_SIZE;
+  const order = isTrashScope(params)
+    ? [desc(emails.deletedAt), desc(emails.receivedAt), desc(emails.id)]
+    : [asc(emails.tag), desc(emails.receivedAt), desc(emails.id)];
   const [rows, [{ total }]] = await Promise.all([
     db
       .select(summaryColumns)
       .from(emails)
       .where(where)
-      .orderBy(desc(emails.receivedAt), desc(emails.id))
+      .orderBy(...order)
       .limit(PAGE_SIZE)
       .offset(offset),
     db.select({ total: sql<number>`count(*)::int` }).from(emails).where(where),
@@ -89,17 +107,23 @@ export async function listEmails(params: ListParams): Promise<{ emails: EmailSum
   return { emails: rows.map(toSummary), total };
 }
 
-/** Namespace-wide sidebar counts, independent of any filter. */
+/** Namespace-wide sidebar counts, independent of any filter. Trashed emails count only in trash. */
 export async function getViewCounts(): Promise<ViewCounts> {
+  const live = sql`${emails.deletedAt} is null`;
   const [row] = await db
     .select({
-      all: sql<number>`count(*)::int`,
-      unread: sql<number>`(count(*) filter (where ${emails.isRead} = false))::int`,
-      starred: sql<number>`(count(*) filter (where ${emails.isStarred} = true))::int`,
+      all: sql<number>`(count(*) filter (where ${live}))::int`,
+      unread: sql<number>`(count(*) filter (where ${live} and ${emails.isRead} = false))::int`,
+      starred: sql<number>`(count(*) filter (where ${live} and ${emails.isStarred} = true))::int`,
+      trash: sql<number>`(count(*) filter (where ${emails.deletedAt} is not null))::int`,
     })
     .from(emails)
     .where(namespaceCond());
-  return row ?? { all: 0, unread: 0, starred: 0 };
+  return row ?? { all: 0, unread: 0, starred: 0, trash: 0 };
+}
+
+export function trashRetentionDays(): number {
+  return getAppEnv().TRASH_RETENTION_DAYS;
 }
 
 function isExpired(receivedAt: Date, stored: unknown): boolean {
@@ -109,7 +133,7 @@ function isExpired(receivedAt: Date, stored: unknown): boolean {
   return Date.now() - receivedAt.getTime() > days * 86_400_000;
 }
 
-/** Full email, or null. Marks it read first when markRead is true. */
+/** Full email, or null. Trashed emails are returned too. Marks it read first when markRead is true. */
 export async function getEmailDetail(id: string, opts: { markRead: boolean }): Promise<EmailDetail | null> {
   const where = and(eq(emails.id, id), namespaceCond());
   const [row] = await db
@@ -159,13 +183,17 @@ export async function getEmailDetail(id: string, opts: { markRead: boolean }): P
 }
 
 function patchSet(p: EmailPatchInput) {
-  const set: Partial<{ isRead: boolean; isStarred: boolean; readAt: SQL | null }> = {};
+  const set: Partial<{ isRead: boolean; isStarred: boolean; readAt: SQL | null; deletedAt: SQL | null }> = {};
   if (p.isRead !== undefined) {
     set.isRead = p.isRead;
     // Keep the first read time when re-marking read; clear it when marking unread.
     set.readAt = p.isRead ? sql`coalesce(${emails.readAt}, now())` : null;
   }
   if (p.isStarred !== undefined) set.isStarred = p.isStarred;
+  if (p.deleted !== undefined) {
+    // Keep the first trash time if it is trashed again; restoring clears it.
+    set.deletedAt = p.deleted ? sql`coalesce(${emails.deletedAt}, now())` : null;
+  }
   return set;
 }
 
@@ -190,6 +218,7 @@ export async function bulkPatchEmails(input: z.infer<typeof bulkPatchSchema>): P
   return rows.length;
 }
 
+/** Tags of live (not trashed) emails with their counts. */
 export async function listTags(): Promise<TagsResponse> {
   const rows = await db
     .select({
@@ -198,8 +227,59 @@ export async function listTags(): Promise<TagsResponse> {
       unread: sql<number>`(count(*) filter (where ${emails.isRead} = false))::int`,
     })
     .from(emails)
-    .where(namespaceCond())
+    .where(and(namespaceCond(), isNull(emails.deletedAt)))
     .groupBy(emails.tag)
     .orderBy(asc(emails.tag));
   return { namespace: scope().namespace, domain: TESTMAIL_DOMAIN, tags: rows };
+}
+
+// ---------------------------------------------------------------------------
+// Permanent delete (trash only)
+// ---------------------------------------------------------------------------
+
+/**
+ * Delete forever every trashed email matching `where` (always limited to the
+ * trash and the namespace), and record a tombstone for each in the same
+ * transaction, so sync never re-imports them. Returns the deleted ids.
+ */
+export async function purgeTrashed(where: SQL | undefined): Promise<string[]> {
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .delete(emails)
+      .where(and(isNotNull(emails.deletedAt), namespaceCond(), where))
+      .returning({ id: emails.id });
+    const ids = rows.map((r) => r.id);
+    for (let i = 0; i < ids.length; i += 500) {
+      await tx
+        .insert(deletedEmailIds)
+        .values(ids.slice(i, i + 500).map((id) => ({ id })))
+        .onConflictDoNothing({ target: deletedEmailIds.id });
+    }
+    return ids;
+  });
+}
+
+/**
+ * Delete one email forever. "missing" if it does not exist, "not_in_trash"
+ * if it is still live (move it to trash first).
+ */
+export async function deleteEmailForever(id: string): Promise<"deleted" | "missing" | "not_in_trash"> {
+  const deleted = await purgeTrashed(eq(emails.id, id));
+  if (deleted.length > 0) return "deleted";
+  const [row] = await db
+    .select({ id: emails.id })
+    .from(emails)
+    .where(and(eq(emails.id, id), namespaceCond()))
+    .limit(1);
+  return row ? "not_in_trash" : "missing";
+}
+
+/** Delete forever the given ids that are in trash. Others are skipped. Returns how many were deleted. */
+export async function bulkDeleteForever(ids: string[]): Promise<number> {
+  return (await purgeTrashed(inArray(emails.id, [...new Set(ids)]))).length;
+}
+
+/** Delete every trashed email forever. */
+export async function emptyTrash(): Promise<number> {
+  return (await purgeTrashed(undefined)).length;
 }

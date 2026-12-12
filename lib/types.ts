@@ -24,6 +24,7 @@ export type EmailSummary = {
   hasAttachments: boolean;
   isRead: boolean;
   isStarred: boolean;
+  deletedAt: string | null; // when it was moved to trash; null while live
 };
 
 /** One email for the reading pane. */
@@ -43,15 +44,18 @@ export type SyncStatus = {
   newCount: number; // emails added by the sync that ran during this request (0 if skipped)
 };
 
-export type ViewCounts = { all: number; unread: number; starred: number };
+/** Sidebar counts. all/unread/starred never include trashed emails; trash counts only those. */
+export type ViewCounts = { all: number; unread: number; starred: number; trash: number };
 
 /**
  * GET /api/emails
+ * Every view except "trash" leaves trashed emails out. "trash" (or in:trash in q)
+ * lists only trashed emails, newest deletion first.
  * Query params (all optional):
- *   view        "all" | "unread" | "starred"            (default "all")
+ *   view        "all" | "unread" | "starred" | "trash"   (default "all")
  *   tag         string                                   exact tag
  *   q           string   free text; also accepts inline filters parsed on the server:
- *               is:unread is:read is:starred has:attachment tag:NAME
+ *               is:unread is:read is:starred has:attachment tag:NAME in:trash
  *               after:YYYY-MM-DD before:YYYY-MM-DD, "exact phrase", -exclude, or
  *   range       "today" | "7d" | "30d"
  *   from, to    YYYY-MM-DD (custom date range, inclusive)
@@ -66,17 +70,35 @@ export type EmailListResponse = {
   pageSize: number;
   counts: ViewCounts;
   sync: SyncStatus;
+  /** Trashed emails are deleted forever after this many days (TRASH_RETENTION_DAYS). */
+  trashRetentionDays: number;
 };
 
-/** GET /api/emails/:id → EmailDetail. Also marks it read unless ?markRead=0. */
+/**
+ * GET /api/emails/:id → EmailDetail, trashed or not (deletedAt says which).
+ * Also marks it read unless ?markRead=0.
+ */
 export type EmailDetailResponse = EmailDetail;
 
-/** PATCH /api/emails/:id body → EmailSummary */
-export type EmailPatch = { isRead?: boolean; isStarred?: boolean };
+/**
+ * PATCH /api/emails/:id body → EmailSummary.
+ * deleted: true moves the email to trash, false restores it.
+ */
+export type EmailPatch = { isRead?: boolean; isStarred?: boolean; deleted?: boolean };
 
 /** PATCH /api/emails/bulk body → BulkPatchResponse */
 export type BulkPatch = EmailPatch & { ids: string[] };
 export type BulkPatchResponse = { updated: number };
+
+/**
+ * Permanent deletes. Each removes the rows and records tombstones so sync never
+ * re-imports them. Only emails already in trash are deleted.
+ *   DELETE /api/emails/:id                 → DeleteResponse (404 missing, 409 not in trash)
+ *   POST   /api/emails/bulk-delete { ids } → DeleteResponse (ids not in trash are skipped)
+ *   POST   /api/trash/empty                → DeleteResponse
+ */
+export type BulkDelete = { ids: string[] };
+export type DeleteResponse = { deleted: number };
 
 /** GET /api/tags */
 export type TagCount = { tag: string; count: number; unread: number };

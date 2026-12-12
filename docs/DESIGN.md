@@ -1,7 +1,8 @@
 ---
 # Design tokens. Sections below refer to them as {colors.accent}, {radius.md}, and so on.
 name: Testmail Inbox: Midnight Console
-version: 1
+version: 2
+# `colors` is the dark theme (the default). `colors-light` overrides the same tokens.
 colors:
   # Surfaces: a ladder from darkest to lightest. Depth comes from these steps, never from shadows.
   canvas: "#0B0D10"          # app background, top bar
@@ -31,6 +32,30 @@ colors:
   # Email body
   paper: "#FFFFFF"           # background behind rendered HTML emails
   scrim: "rgba(5, 6, 8, 0.72)" # behind command bar and dialogs
+colors-light:
+  # Same ladder, stepping darker one level at a time (adjacent steps ~1.06:1). No pure white chrome.
+  canvas: "#F7F8FA"
+  surface-1: "#F1F3F6"
+  surface-2: "#EAEDF1"
+  surface-3: "#E2E6EB"
+  surface-4: "#D9DEE5"
+  hairline: "#D5DAE1"
+  hairline-strong: "#C2C9D2"
+  ink: "#15181D"             # 13.2:1 on surface-4, 16.7:1 on canvas
+  ink-muted: "#535B67"       # 5.1:1 on surface-4, 6.5:1 on canvas
+  ink-subtle: "#8A929E"      # placeholders only, not AA
+  accent: "#05663F"          # deep mint: 5.2:1 on surface-4, 4.9:1 on accent-soft over surface-3
+  accent-hover: "#045936"
+  accent-pressed: "#034C2E"
+  accent-soft: "rgba(5, 102, 63, 0.10)"
+  on-accent: "#F3FBF7"       # 6.7:1 on accent
+  danger: "#A92B2B"
+  danger-soft: "rgba(169, 43, 43, 0.10)"
+  warning: "#7E5400"
+  warning-soft: "rgba(126, 84, 0, 0.10)"
+  star: "#7E5400"
+  paper: "#FFFFFF"           # unchanged: emails always render on white
+  scrim: "rgba(17, 20, 24, 0.36)"
 typography:
   sans: "Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif"
   mono: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace"
@@ -69,13 +94,13 @@ motion:
 
 ## Overview
 
-**Midnight Console** is a calm, fast, dark tool for reading test emails. It looks like a developer console, not a consumer mail app.
+**Midnight Console** is a calm, fast tool for reading test emails. It looks like a developer console, not a consumer mail app.
 
-- **Dark only.** The canvas is near-black, and four surface steps add depth. There are no shadows anywhere.
+- **Dark first, light too.** Dark is the default: a near-black canvas with four surface steps for depth. A light theme mirrors it on a soft off-white canvas (see **Themes**). There are no shadows in either.
 - **One accent.** Mint `{colors.accent}` means "alive or new": unread, live, focus, and the one primary action. Everything else is grayscale.
 - **Dense and keyboard-first.** Single-line 36px rows. Search, tags, and actions are all reachable from a ⌘K command bar.
 - **Data in mono.** Addresses, tags, IDs, and times use JetBrains Mono, because they are values to copy and compare.
-- **The email is the content.** The app UI stays dark and quiet. The rendered email sits on its own white paper so its design shows as the sender meant it.
+- **The email is the content.** The app UI stays quiet. The rendered email sits on its own white paper so its design shows as the sender meant it.
 
 This is **not** a Gmail look-alike. Do not use colourful avatars, a big "Compose" button, red unread counts, a white chrome, or rounded pill search fields.
 
@@ -100,12 +125,35 @@ This is **not** a Gmail look-alike. Do not use colourful avatars, a big "Compose
 | `warning` / `star` | `#E5B454` | Warnings, starred icon |
 | `paper` | `#FFFFFF` | Behind rendered HTML emails |
 
+The table lists dark values. Light values are in `colors-light` and under **Themes**.
+
 Rules:
 - **Mint is for state, not decoration.** Use it only for unread, live, focus, the active nav marker, and the single primary button on a screen. Never fill a panel, a card, or a large area with mint.
 - **Surfaces step up, one level at a time.** A menu on `surface-1` uses `surface-3`. Do not skip from `canvas` straight to `surface-4`.
 - **Read vs unread is shown by text, not by colour blocks.** Unread: `ink` + `row-strong` + mint dot. Read: `ink-muted` + `row`.
-- **Contrast:** `ink` and `ink-muted` pass WCAG AA on every surface. `ink-subtle` does **not** pass for body text, so use it only for placeholders, disabled items, and decorative counts.
-- Never use pure `#000000` for the canvas, and never use pure `#FFFFFF` for text. `paper` is the only pure white, and only behind email bodies.
+- **Contrast:** `ink` and `ink-muted` pass WCAG AA on every surface, in both themes. `ink-subtle` does **not** pass for body text, so use it only for placeholders, disabled items, and decorative counts.
+- Never use pure `#000000` for the canvas or text, and never use pure `#FFFFFF` for text or the canvas. `paper` is the only pure white, and only behind email bodies.
+
+## Themes
+
+- **Preference:** `system` (default), `light`, or `dark`, stored in `localStorage` under `theme`. `system` follows `prefers-color-scheme` and updates live when the OS changes.
+- **Mechanism:** `:root` holds the dark tokens with `color-scheme: dark`. `:root[data-theme="light"]` overrides every colour token and sets `color-scheme: light`. Components only ever use tokens, so they need no theme logic.
+- **No flash:** a tiny blocking inline script in `<head>` resolves the preference and sets `html[data-theme]` before first paint. `<html>` has `suppressHydrationWarning`. `ThemeProvider` (`components/theme/`) keeps the attribute in sync afterwards (`useTheme()` → `{ preference, resolved, setPreference }`).
+- **Toggle:** a ghost icon button in the top bar (monitor / sun / moon) cycles system → light → dark. It is also in the command bar (`ACTIONS` → Toggle theme), on the `t` key, and in a corner of the sign-in pages.
+- **Light mode rules:** the ladder steps *darker* from `canvas` to `surface-4`, one level at a time. Mint is darkened to `#05663F` so mint text and the focus ring pass AA; `on-accent` becomes near-white. `paper` stays white and keeps its 1px `hairline` border so the email stays distinct from the off-white canvas.
+
+| Token | Light | Contrast (worst surface) |
+|---|---|---|
+| `canvas` / `surface-1..4` | `#F7F8FA` `#F1F3F6` `#EAEDF1` `#E2E6EB` `#D9DEE5` | |
+| `hairline` / `hairline-strong` | `#D5DAE1` / `#C2C9D2` | |
+| `ink` | `#15181D` | 13.2:1 on `surface-4` |
+| `ink-muted` | `#535B67` | 5.1:1 on `surface-4` |
+| `ink-subtle` | `#8A929E` | 2.3:1 (placeholders only) |
+| `accent` | `#05663F` (hover `#045936`, pressed `#034C2E`) | 5.2:1 on `surface-4` |
+| `on-accent` | `#F3FBF7` | 6.7:1 on `accent` |
+| `danger` | `#A92B2B` | 5.1:1 on `surface-4` |
+| `warning` / `star` | `#7E5400` | 4.9:1 on `surface-4` |
+| `scrim` | `rgba(17,20,24,.36)` | |
 
 ## Typography
 
@@ -121,7 +169,7 @@ Rules:
 | `row-strong` | 13 / 600 | Unread sender and subject |
 | `row` | 13 / 400 | Read rows, sidebar items, buttons |
 | `label` | 12 / 500 | Meta lines, form labels, tooltips |
-| `eyebrow` | 11 / 600 / +0.06em / UPPERCASE | Sidebar group titles (`TAGS`), list date groups (`TODAY`) |
+| `eyebrow` | 11 / 600 / +0.06em / UPPERCASE | Sidebar group titles (`TAGS`) |
 | `mono` | 12 / 400 | Addresses, raw JSON, plain headers |
 | `mono-sm` | 11 / 500 | Tag chips, list times, counts |
 
@@ -135,10 +183,10 @@ Three columns on desktop, with fixed chrome and scrolling content:
 ┌ topbar 48px ─────────────────────────────────────────────────────────────┐
 │ ◆ inbox   ns.abc12            [ ⌘K  Search or jump… ]          ● live  ⎋ │
 ├ sidebar 232 ─┬ list 420 (resizable) ─────┬ reading pane (flex) ──────────┤
-│ VIEWS        │ TODAY                     │ Verify your email          ☆  │
+│ VIEWS        │ #signup              4    │ Verify your email          ☆  │
 │ ▸ All   1284 │ ● acme-bot  Verify yo… 2m │ acme-bot <no-reply@acme.dev>  │
 │ ▸ Unread  12 │   stripe    Receipt #… 1h │ → ns.signup@inbox.testmail…  ⧉│
-│ ▸ Starred  3 │ YESTERDAY                 │ #signup · 14:02 · 12 Dec 2026 │
+│ ▸ Starred  3 │ #stripe              1    │ #signup · 14:02 · 12 Dec 2026 │
 │ TAGS         │   github    [repo] PR… 3h │ [ html │ text ]   📎 1        │
 │ #signup    4 │                           │ ┌ paper ────────────────────┐ │
 │ #reset     2 │                           │ │  rendered email           │ │
@@ -151,7 +199,7 @@ Three columns on desktop, with fixed chrome and scrolling content:
 - The **list** width can be dragged from 340 to 560px. Save the width in `localStorage`.
 - The **reading pane** content is centred with a max width of 760px and 24px side padding.
 - **Spacing** uses the scale `{spacing}` only (2, 4, 6, 8, 12, 16, 20, 24, 32, 48). Panel padding is 12px (sidebar, list) or 24px (reading pane). Do not invent values in between.
-- **Date groups** in the list (`TODAY`, `YESTERDAY`, `THIS WEEK`, `EARLIER`) use `eyebrow` in `ink-subtle`, on a sticky 28px header.
+- **Tag groups:** the list is grouped by tag (the server orders by tag, then newest first). Each group has a sticky 28px header: `#tag` in `mono-sm` `ink-muted`, the count right-aligned in `mono-sm` `ink-subtle`, and `N unread` in `ink` when above 0. Rows carry no tag chip.
 
 ## Elevation & depth
 
@@ -172,7 +220,7 @@ Three columns on desktop, with fixed chrome and scrolling content:
 
 ### Email row (list)
 - Height 36px, padding 0 12px, `radius.sm`, a 1px gap between rows.
-- Layout: `[unread dot 6px] [star 14px] [sender 140px, truncate] [subject — snippet, flex, truncate] [tag chip] [📎] [time, mono-sm, right]`.
+- Layout: `[unread dot 6px] [star 14px] [sender 140px, truncate] [subject — snippet, flex, truncate] [📎] [time, mono-sm, right]`.
 - **Unread:** mint dot, sender and subject in `row-strong` `ink`, snippet in `ink-muted`.
 - **Read:** no dot (keep the space), all text `ink-muted`, subject in `row`.
 - **Hover:** `surface-2`, and row actions appear on the right in place of the time (star, mark read/unread, copy address). **Selected:** `surface-3`, plus a 2px mint bar on the left edge. **Checked** (bulk mode): checkbox replaces the dot, and the row is `surface-2`.
@@ -191,7 +239,7 @@ Three columns on desktop, with fixed chrome and scrolling content:
 ### Command bar (⌘K / Ctrl+K and `/`)
 - A centred dialog, 560px wide, `surface-3`, `radius.lg`, 1px `hairline-strong`, on `scrim`.
 - Input 44px tall, `body` size, no border, with a search icon in `ink-muted`.
-- Results are grouped by `eyebrow` headers: `EMAILS` (full-text matches, with the match highlighted in `ink` on `accent-soft`), `TAGS`, `FILTERS` (`is:unread`, `is:starred`, `has:attachment`, `after:2026-12-01`), `ACTIONS` (copy address, refresh, sign out).
+- Results are grouped by `eyebrow` headers: `EMAILS` (full-text matches, with the match highlighted in `ink` on `accent-soft`), `TAGS`, `FILTERS` (`is:unread`, `is:starred`, `has:attachment`, `after:2026-12-01`), `ACTIONS` (copy address, refresh, toggle theme, sign out).
 - Each result row is 36px. The highlighted row is `surface-4`. Keyboard hints sit on the right as kbd chips.
 - Filter chips typed in the bar (`tag:signup`, `is:unread`) become tag chips at the top of the list.
 
@@ -199,7 +247,7 @@ Three columns on desktop, with fixed chrome and scrolling content:
 - Header: subject in `title` `ink`, then the meta lines in `label`. From name in `ink`, addresses in `mono` `ink-muted`. The "to" address has a copy button (⧉).
 - One meta row holds the tag chip, the time (`mono-sm`), and the full date.
 - A segmented control switches `html | text`. Its track is `surface-2`, the active segment is `surface-4` with `ink` text, and it is 28px tall.
-- **Email body:** a sandboxed iframe on `paper`, `radius.md`, 1px `hairline`, 24px padding inside. This is the only light surface in the app, so emails look the way they would in a real inbox. The plain-text view uses `mono` `ink` on `surface-2` with `white-space: pre-wrap`.
+- **Email body:** a sandboxed iframe on `paper`, `radius.md`, 1px `hairline`, 24px padding inside. `paper` is white in both themes, so emails look the way they would in a real inbox; the hairline keeps it distinct from the light canvas. The plain-text view uses `mono` `ink` on `surface-2` with `white-space: pre-wrap`.
 - **Attachments:** a row of cards (`surface-2`, `radius.md`, 1px `hairline`, 8px 12px padding): file-type icon, filename in `row`, size in `mono-sm` `ink-subtle`. On hover the border becomes `hairline-strong`. If the link has expired, the card shows "Expired at testmail" in `ink-subtle` and is not clickable.
 
 ### Buttons
@@ -232,7 +280,7 @@ Three columns on desktop, with fixed chrome and scrolling content:
 ### Empty, loading, and error states
 - **Empty:** a 32px icon in `ink-subtle`, a one-line message in `row` `ink-muted` (for example "No emails tagged #reset yet"), and the copyable test address below in `mono`. Never use illustrations.
 - **Loading:** skeleton rows in `surface-2` with a slow shimmer to `surface-3` (1.4s). Never show a spinner across the whole page.
-- **Toasts:** bottom-centre, `surface-4`, `radius.md`, `label` text, gone after 3s (for example "Address copied").
+- **Toasts:** bottom-centre, `surface-4`, `radius.md`, `label` text, gone after 3s (for example "Address copied"). A toast can carry one action button (`accent` text, for example **Undo** after "Moved to trash"); those stay 5s.
 
 ## Motion
 
@@ -273,5 +321,5 @@ Three columns on desktop, with fixed chrome and scrolling content:
 - Use shadcn/ui components, then restyle them to these tokens. Remove their default shadows and rings, and set `--radius: 6px`.
 - Icons: lucide-react, 16px in rows and buttons, 1.5px stroke, colour `ink-muted`.
 - Use only the tokens above. If a value is missing, pick the nearest token instead of a new one.
-- Dark is the only theme in v1. Set `color-scheme: dark` on `<html>`.
+- Two themes (see **Themes**). Never hard-code colours or branch on the theme in components: use tokens, and both themes work. `color-scheme` is set per theme in `globals.css`, not on `<html>`.
 - Check every new screen against **Do's and don'ts** before finishing.

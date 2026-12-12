@@ -1,6 +1,8 @@
 @import "tailwindcss";
 
-/* Midnight Console tokens (docs/DESIGN.md). Dark only. No box-shadows. */
+/* Midnight Console tokens (docs/DESIGN.md). No box-shadows.
+   Dark is the default (:root). Light overrides the colour tokens under
+   html[data-theme="light"], which the inline script in app/layout.tsx sets before paint. */
 :root {
   color-scheme: dark;
   --canvas: #0b0d10;
@@ -41,6 +43,40 @@
   --motion-fast: 120ms;
   --motion-base: 180ms;
   --ease: cubic-bezier(0.2, 0, 0, 1);
+}
+
+/* Light: same ladder, stepping darker one level at a time. Mint is darkened so text
+   and the focus ring pass WCAG AA on every surface. `paper` stays #fff. */
+:root[data-theme="light"] {
+  color-scheme: light;
+  --canvas: #f7f8fa;
+  --surface-1: #f1f3f6;
+  --surface-2: #eaedf1;
+  --surface-3: #e2e6eb;
+  --surface-4: #d9dee5;
+  --hairline: #d5dae1;
+  --hairline-strong: #c2c9d2;
+  --ink: #15181d;
+  --ink-muted: #535b67;
+  --ink-subtle: #8a929e;
+  --accent: #05663f;
+  --accent-hover: #045936;
+  --accent-pressed: #034c2e;
+  --accent-soft: rgba(5, 102, 63, 0.1);
+  --on-accent: #f3fbf7;
+  --danger: #a92b2b;
+  --danger-soft: rgba(169, 43, 43, 0.1);
+  --warning: #7e5400;
+  --warning-soft: rgba(126, 84, 0, 0.1);
+  --star: #7e5400;
+  --scrim: rgba(17, 20, 24, 0.36);
+}
+
+/* Set for one frame while the theme switches, so colour transitions don't smear. */
+[data-theme-switching] *,
+[data-theme-switching] *::before,
+[data-theme-switching] *::after {
+  transition: none !important;
 }
 
 @theme inline {
@@ -118,9 +154,13 @@ body {
   box-shadow: none !important;
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+/* In the base layer so `outline-none` utilities can opt out (e.g. the command-bar
+   input, whose dialog already shows focus). Unlayered CSS would beat every utility. */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
 ::placeholder { color: var(--ink-subtle); }
@@ -151,12 +191,65 @@ body {
   to { opacity: 1; transform: translateY(0); }
 }
 
+/* Subtle motion (transform/opacity only; see docs/DESIGN.md "Motion"). */
+@keyframes fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes row-out {
+  from { opacity: 1; transform: translateX(0); }
+  to { opacity: 0; transform: translateX(-8px); }
+}
+@keyframes dialog-in {
+  from { opacity: 0; transform: scale(0.98); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes dialog-out {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(0.98); }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(4px); }
+}
+@keyframes star-pop {
+  0% { transform: scale(1); }
+  50% { transform: scale(1.25); }
+  100% { transform: scale(1); }
+}
+/* A leaving row fades and slides 8px left, then the cache removes it. */
+@utility animate-row-out { animation: row-out var(--motion-base) var(--ease) both; }
+/* The list body crossfades when the view, tag, page or search changes (not on polls). */
+@utility animate-list-in { animation: fade-in var(--motion-fast) var(--ease) both; }
+@utility animate-star-pop { animation: star-pop var(--motion-base) var(--ease); }
+/* Radix overlay and content: open and closed states share one entry/exit. */
+@utility animate-overlay {
+  animation: fade-in var(--motion-base) var(--ease) both;
+  &[data-state="closed"] { animation: fade-out var(--motion-base) var(--ease) both; }
+}
+@utility animate-dialog {
+  animation: dialog-in var(--motion-base) var(--ease) both;
+  &[data-state="closed"] { animation: dialog-out var(--motion-base) var(--ease) both; }
+}
+@utility animate-toast {
+  animation: toast-in var(--motion-base) var(--ease) both;
+  &[data-state="closed"] { animation: toast-out var(--motion-fast) var(--ease) both; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.001ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.001ms !important;
   }
+  /* New utilities: no motion at all, state changes are instant. */
+  .animate-row-out, .animate-list-in, .animate-star-pop, .animate-overlay,
+  .animate-dialog, .animate-toast { animation: none !important; }
+  .animate-row-out { opacity: 0; }
 }
 
 /* ---- Mail UI (components/mail) ---- */

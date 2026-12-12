@@ -20,10 +20,10 @@ export type DialogContentProps = {
 export function DialogContent({ title, description, children, className }: DialogContentProps) {
   return (
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="bg-scrim animate-fade-in fixed inset-0 z-50" />
+      <DialogPrimitive.Overlay className="bg-scrim animate-overlay fixed inset-0 z-50" />
       <DialogPrimitive.Content
         className={cn(
-          "bg-surface-3 border-hairline-strong animate-pop-in fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5",
+          "bg-surface-3 border-hairline-strong animate-dialog fixed top-1/2 left-1/2 z-50 w-[calc(100%-32px)] max-w-[480px] -translate-x-1/2 -translate-y-1/2 rounded-lg border p-5",
           className,
         )}
       >

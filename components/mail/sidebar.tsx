@@ -1,7 +1,7 @@
 "use client";
 
 import * as DialogPrimitive from "@radix-ui/react-dialog";
-import { Hash, Inbox, MailOpen, Star, X, type LucideIcon } from "lucide-react";
+import { Hash, Inbox, MailOpen, Star, Trash2, X, type LucideIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -14,6 +14,7 @@ const VIEW_ITEMS: { view: MailView; label: string; icon: LucideIcon; count: keyo
   { view: "all", label: "All", icon: Inbox, count: "all" },
   { view: "unread", label: "Unread", icon: MailOpen, count: "unread" },
   { view: "starred", label: "Starred", icon: Star, count: "starred" },
+  { view: "trash", label: "Trash", icon: Trash2, count: "trash" },
 ];
 
 export type SidebarProps = {
@@ -32,7 +33,7 @@ function fmt(n: number) {
 }
 
 function ActiveMarker() {
-  return <span aria-hidden className="bg-accent absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full" />;
+  return <span aria-hidden className="bg-accent animate-fade-in absolute top-1.5 bottom-1.5 left-0 w-0.5 rounded-full" />;
 }
 
 /** Full 232px sidebar (≥1280px, and inside the mobile sheet). */

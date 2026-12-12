@@ -1,10 +1,11 @@
 import { PgDialect } from "drizzle-orm/pg-core";
 import { describe, expect, it } from "vitest";
-import { addFilterToken } from "@/lib/mail-filters";
+import { addFilterToken, hasTrashFilter, isFilterToken, removeTrashFilter } from "@/lib/mail-filters";
 import {
   buildEmailWhere,
   escapeLike,
   isIsoDate,
+  isTrashScope,
   parseListParams,
   parseSearchQuery,
   textTerms,
@@ -78,6 +79,43 @@ describe("parseSearchQuery", () => {
   });
 });
 
+describe("in:trash", () => {
+  it("parses as a filter and leaves the free text", () => {
+    const { text, filters } = parseSearchQuery("invoice in:trash is:unread");
+    expect(text).toBe("invoice");
+    expect(filters).toMatchObject({ trash: true, unread: true });
+  });
+
+  it("is case-insensitive and accepts quotes", () => {
+    expect(parseSearchQuery("IN:Trash").filters.trash).toBe(true);
+    expect(parseSearchQuery('in:"trash"').filters.trash).toBe(true);
+  });
+
+  it("leaves unknown in: values, and -in:trash, in the text", () => {
+    expect(parseSearchQuery("in:inbox").text).toBe("in:inbox");
+    expect(parseSearchQuery("-in:trash").text).toBe("-in:trash");
+    expect(parseSearchQuery("in:inbox").filters.trash).toBeUndefined();
+  });
+
+  it("isTrashScope: view=trash or in:trash", () => {
+    expect(isTrashScope({ view: "trash" })).toBe(true);
+    expect(isTrashScope({ view: "all", q: "foo in:trash" })).toBe(true);
+    expect(isTrashScope({ view: "all", q: "trash" })).toBe(false);
+    expect(isTrashScope({ view: "starred" })).toBe(false);
+  });
+
+  it("client helpers find and strip the token", () => {
+    expect(isFilterToken("in:trash")).toBe(true);
+    expect(hasTrashFilter("foo IN:trash")).toBe(true);
+    expect(hasTrashFilter("trash")).toBe(false);
+    expect(removeTrashFilter("foo in:trash is:unread")).toBe("foo is:unread");
+  });
+
+  it("parseListParams accepts view=trash", () => {
+    expect(parseListParams({ view: "trash" }).view).toBe("trash");
+  });
+});
+
 describe("helpers", () => {
   it("isIsoDate rejects impossible dates", () => {
     expect(isIsoDate("2026-02-28")).toBe(true);
@@ -143,14 +181,28 @@ describe("parseListParams", () => {
 });
 
 describe("buildEmailWhere", () => {
-  it("is undefined with no filters and no namespace", () => {
-    expect(render(base)).toBeNull();
+  it("with no filters, only leaves out trashed emails", () => {
+    expect(render(base)!.sql).toBe('"emails"."deleted_at" is null');
   });
 
   it("scopes to the namespace", () => {
     const q = render(base, { namespace: "abc12" })!;
-    expect(q.sql).toBe('"emails"."namespace" = $1');
+    expect(q.sql).toBe('("emails"."namespace" = $1 and "emails"."deleted_at" is null)');
     expect(q.params).toEqual(["abc12"]);
+  });
+
+  it("every live view excludes trash", () => {
+    for (const view of ["all", "unread", "starred"] as const) {
+      expect(render({ ...base, view })!.sql).toContain('"emails"."deleted_at" is null');
+    }
+  });
+
+  it("the trash view and in:trash show only trashed emails", () => {
+    for (const q of [render({ ...base, view: "trash" })!, render({ ...base, q: "in:trash invoice" })!]) {
+      expect(q.sql).toContain('"emails"."deleted_at" is not null');
+      expect(q.sql).not.toContain('"emails"."deleted_at" is null');
+    }
+    expect(render({ ...base, q: "in:trash invoice" })!.params).toContain("invoice");
   });
 
   it("combines view, tag, attachments and inline filters", () => {

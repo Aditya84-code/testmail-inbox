@@ -40,6 +40,8 @@ export const emails = pgTable(
     ),
     raw: jsonb("raw"), // full original testmail JSON
     syncedAt: timestamp("synced_at", { withTimezone: true }).notNull().defaultNow(),
+    /** Set when the email is moved to trash; null while it is live. */
+    deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
   (t) => [
     index("emails_tag_idx").on(t.tag),
@@ -50,8 +52,19 @@ export const emails = pgTable(
     index("emails_subject_trgm_idx").using("gin", sql`${t.subject} gin_trgm_ops`),
     index("emails_unread_idx").on(t.receivedAt.desc()).where(sql`${t.isRead} = false`),
     index("emails_starred_idx").on(t.receivedAt.desc()).where(sql`${t.isStarred} = true`),
+    // Trash view (ordered by deleted_at desc) and the trash retention purge.
+    index("emails_trash_idx").on(t.deletedAt.desc()).where(sql`${t.deletedAt} is not null`),
   ],
 );
+
+/**
+ * Ids deleted forever. Sync skips them, so a resync or `npm run sync:backfill`
+ * never brings a permanently deleted email back.
+ */
+export const deletedEmailIds = pgTable("deleted_email_ids", {
+  id: text("id").primaryKey(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }).defaultNow(),
+});
 
 export const syncState = pgTable("sync_state", {
   id: integer("id").primaryKey().default(1), // single row

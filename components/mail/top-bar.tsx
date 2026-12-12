@@ -1,6 +1,7 @@
 "use client";
 
 import { LogOut, Menu, RotateCw, Search } from "lucide-react";
+import { ThemeToggle } from "@/components/theme/theme-toggle";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import { Tooltip } from "@/components/ui/tooltip";
@@ -92,6 +93,7 @@ export function TopBar({
           </Button>
         </Tooltip>
         <LiveIndicator status={live} error={syncError} lastRunAt={lastRunAt} onRetry={onRefresh} />
+        <ThemeToggle shortcut="t" className="pointer-coarse:size-10" />
         <Tooltip label="Sign out">
           <Button
             variant="ghost"

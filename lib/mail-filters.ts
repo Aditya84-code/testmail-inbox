@@ -1,9 +1,9 @@
 // Helpers for the `q` search string. The server parses inline filters
-// (is:unread, has:attachment, tag:NAME, after:YYYY-MM-DD, ...). The UI only needs
+// (is:unread, has:attachment, tag:NAME, after:YYYY-MM-DD, in:trash, ...). The UI only needs
 // to split them out for chips and to add or remove one.
 
 const TOKEN_RE = /-?(?:[a-z]+:)?"[^"]*"?|\S+/gi;
-const FILTER_RE = /^-?(is|has|tag|after|before):\S/i;
+const FILTER_RE = /^-?(is|has|tag|after|before|in):\S/i;
 
 export function tokenize(q: string): string[] {
   return q.match(TOKEN_RE) ?? [];
@@ -34,6 +34,18 @@ export function removeFilterToken(q: string, token: string): string {
 
 export function removeFreeText(q: string): string {
   return filterTokens(q).join(" ");
+}
+
+/** True when q holds the in:trash filter (the client shows it as the trash view). */
+export function hasTrashFilter(q: string): boolean {
+  return filterTokens(q).some((t) => t.toLowerCase() === "in:trash");
+}
+
+/** q without any in:trash token. */
+export function removeTrashFilter(q: string): string {
+  return tokenize(q)
+    .filter((t) => t.toLowerCase() !== "in:trash")
+    .join(" ");
 }
 
 export function addFilterToken(q: string, token: string): string {

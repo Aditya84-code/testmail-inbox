@@ -10,7 +10,9 @@ const RANGE_LABEL = { today: "today", "7d": "last 7 days", "30d": "last 30 days"
 
 export function activeChips(p: MailParams): Chip[] {
   const chips: Chip[] = [];
-  if (p.view !== "all") chips.push({ key: "view", label: `is:${p.view}`, remove: { view: "all" } });
+  if (p.view !== "all") {
+    chips.push({ key: "view", label: p.view === "trash" ? "in:trash" : `is:${p.view}`, remove: { view: "all" } });
+  }
   if (p.tag) chips.push({ key: "tag", label: `#${p.tag}`, remove: { tag: null } });
   if (p.range) chips.push({ key: "range", label: RANGE_LABEL[p.range], remove: { range: null } });
   if (p.from) chips.push({ key: "from", label: `after:${p.from}`, remove: { from: null } });
@@ -44,7 +46,7 @@ export function FilterChips({
             type="button"
             aria-label={`Remove filter ${c.label}`}
             onClick={() => onChange(c.remove)}
-            className="hover:bg-accent-soft flex size-4 items-center justify-center rounded-xs pointer-coarse:size-8"
+            className="hover:bg-accent-soft transition-console flex size-4 items-center justify-center rounded-xs pointer-coarse:size-8"
           >
             <X size={12} strokeWidth={1.5} />
           </button>

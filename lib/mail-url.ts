@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 // Also understands range, from, to and attachments (the extra GET /api/emails params),
 // so a bookmarked filtered view round-trips.
 
-export type MailView = "all" | "unread" | "starred";
+export type MailView = "all" | "unread" | "starred" | "trash";
 export type DateRange = "today" | "7d" | "30d";
 
 /** Everything that changes which emails the list shows. Used as the list query key. */
@@ -23,7 +23,7 @@ export type ListParams = {
 
 export type MailParams = ListParams & { id: string | null };
 
-const VIEWS: readonly MailView[] = ["all", "unread", "starred"];
+const VIEWS: readonly MailView[] = ["all", "unread", "starred", "trash"];
 const RANGES: readonly DateRange[] = ["today", "7d", "30d"];
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 

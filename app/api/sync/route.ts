@@ -1,7 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import { connection } from "next/server";
 import { syncIfStale } from "@/lib/sync";
-import { pruneOldEmails } from "@/lib/retention";
+import { pruneOldEmails, purgeOldTrash } from "@/lib/retention";
 
 export const maxDuration = 60;
 
@@ -24,7 +24,13 @@ async function handle(req: Request) {
   } catch (e) {
     console.error("retention prune failed", e);
   }
-  return Response.json({ ...status, pruned });
+  let trashPurged = 0;
+  try {
+    trashPurged = await purgeOldTrash(); // trash older than TRASH_RETENTION_DAYS (default 30)
+  } catch (e) {
+    console.error("trash purge failed", e);
+  }
+  return Response.json({ ...status, pruned, trashPurged });
 }
 
 export const GET = handle;
